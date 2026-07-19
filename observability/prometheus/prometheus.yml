@@ -1,0 +1,14 @@
+# Optional scrape file if not using LGTM all-in-one defaults.
+global:
+  scrape_interval: 15s
+
+scrape_configs:
+  - job_name: healops-control-plane
+    static_configs:
+      - targets:
+          - pulse-detector:8101
+          - case-board:8102
+          - heal-brain:8103
+          - actuator:8104
+          - verifier:8105
+          - learning-loop:8106

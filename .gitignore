@@ -1,0 +1,38 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Environment variables
+.env
+!.env.example
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Docker
+*.log
+
+# Evaluation results (regenerate with scripts/run-evaluation.sh)
+evaluation/results/*_latest.json
+
+# SQLite databases (demo data)
+*.db
+*.sqlite
+
+# Model artifacts
+*.pt
+*.h5
+*.pkl

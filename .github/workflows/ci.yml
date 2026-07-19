@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Syntax check
+        run: python -m compileall apps/ control-plane/ shared/ scripts/ -q
+
+      - name: Build images
+        run: docker compose build
+
+      - name: Start stack
+        run: |
+          cp .env.example .env
+          docker compose up -d
+          sleep 45
+
+      - name: Health check
+        run: |
+          for port in 8080 8101 8102 8103 8104 8105 8106 8200; do
+            echo "Checking port $port..."
+            curl -sf http://localhost:$port/health || echo "Port $port not ready yet"
+          done
+
+      - name: Cleanup
+        if: always()
+        run: docker compose down -v

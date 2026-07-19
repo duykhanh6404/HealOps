@@ -1,0 +1,309 @@
+# =============================================================================
+# HealOps — Clinical AIOps closed loop (Detect → Decide → Verify)
+#
+# Domain: clinical care pathway
+# Control plane: pulse → case-board → heal-brain → actuator → verifier → learn
+#
+#   cp .env.example .env
+#   docker compose up -d --build
+# =============================================================================
+
+name: healops
+
+x-otel-env: &otel-env
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://lgtm:4318}
+  OTEL_EXPORTER_OTLP_PROTOCOL: ${OTEL_EXPORTER_OTLP_PROTOCOL:-http/protobuf}
+  OTEL_RESOURCE_ATTRIBUTES: ${OTEL_RESOURCE_ATTRIBUTES:-deployment.environment=demo,service.namespace=healops}
+  OTEL_METRIC_EXPORT_INTERVAL: ${OTEL_METRIC_EXPORT_INTERVAL:-5000}
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  lgtm:
+    image: grafana/otel-lgtm:latest
+    container_name: healops-lgtm
+    ports:
+      - "3000:3000"
+      - "4317:4317"
+      - "4318:4318"
+      - "9090:9090"
+      - "3100:3100"
+      - "3200:3200"
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/3000 && echo -e \"GET /api/health HTTP/1.0\\r\\n\\r\\n\" >&3 && cat <&3 | head -n1 | grep -q 200' || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 30
+      start_period: 90s
+    restart: unless-stopped
+    logging: *default-logging
+    networks: [healops-net]
+
+  redis:
+    image: redis:7-alpine
+    container_name: healops-redis
+    command: ["redis-server", "--appendonly", "yes", "--save", "60", "1"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+    logging: *default-logging
+    networks: [healops-net]
+
+  # ---- Clinical demo pathway ----
+  pharmacy-service:
+    build:
+      context: .
+      dockerfile: apps/pharmacy-service/Dockerfile
+    container_name: healops-pharmacy
+    ports: ["8083:8083"]
+    environment:
+      <<: *otel-env
+      OTEL_SERVICE_NAME: pharmacy-service
+      PORT: "8083"
+    depends_on:
+      lgtm: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8083/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+    logging: *default-logging
+    networks: [healops-net]
+
+  lab-service:
+    build:
+      context: .
+      dockerfile: apps/lab-service/Dockerfile
+    container_name: healops-lab
+    ports: ["8082:8082"]
+    environment:
+      <<: *otel-env
+      OTEL_SERVICE_NAME: lab-service
+      PORT: "8082"
+    depends_on:
+      lgtm: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8082/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+    logging: *default-logging
+    networks: [healops-net]
+
+  appointment-service:
+    build:
+      context: .
+      dockerfile: apps/appointment-service/Dockerfile
+    container_name: healops-appointment
+    ports: ["8081:8081"]
+    environment:
+      <<: *otel-env
+      OTEL_SERVICE_NAME: appointment-service
+      PORT: "8081"
+      PHARMACY_SERVICE_URL: http://pharmacy-service:8083
+    depends_on:
+      pharmacy-service: { condition: service_healthy }
+      lgtm: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8081/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+    logging: *default-logging
+    networks: [healops-net]
+
+  triage-service:
+    build:
+      context: .
+      dockerfile: apps/triage-service/Dockerfile
+    container_name: healops-triage
+    ports: ["8080:8080"]
+    environment:
+      <<: *otel-env
+      OTEL_SERVICE_NAME: triage-service
+      PORT: "8080"
+      APPOINTMENT_SERVICE_URL: http://appointment-service:8081
+      LAB_SERVICE_URL: http://lab-service:8082
+    depends_on:
+      appointment-service: { condition: service_healthy }
+      lab-service: { condition: service_healthy }
+      lgtm: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+    logging: *default-logging
+    networks: [healops-net]
+
+  # ---- Control plane ----
+  pulse-detector:
+    build:
+      context: .
+      dockerfile: control-plane/pulse-detector/Dockerfile
+    container_name: healops-pulse-detector
+    ports: ["8101:8101"]
+    environment:
+      <<: *otel-env
+      OTEL_SERVICE_NAME: pulse-detector
+      PORT: "8101"
+      PROMETHEUS_URL: http://lgtm:9090
+      REDIS_URL: redis://redis:6379
+      PULSE_STREAM: healops:pulses
+      DETECTION_INTERVAL_SECONDS: ${DETECTION_INTERVAL_SECONDS:-15}
+      ZSCORE_THRESHOLD: ${ZSCORE_THRESHOLD:-2.5}
+      ERROR_RATE_THRESHOLD: ${ERROR_RATE_THRESHOLD:-0.12}
+      EWMA_ALPHA: ${EWMA_ALPHA:-0.25}
+      BOCPD_HAZARD: ${BOCPD_HAZARD:-50}
+      BOCPD_THRESHOLD: ${BOCPD_THRESHOLD:-0.55}
+    depends_on:
+      lgtm: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    restart: unless-stopped
+    logging: *default-logging
+    networks: [healops-net]
+
+  case-board:
+    build:
+      context: .
+      dockerfile: control-plane/case-board/Dockerfile
+    container_name: healops-case-board
+    ports: ["8102:8102"]
+    environment:
+      PORT: "8102"
+      REDIS_URL: redis://redis:6379
+      PULSE_STREAM: healops:pulses
+      HEAL_BRAIN_URL: http://heal-brain:8103
+      GRAFANA_PUBLIC_URL: ${GRAFANA_PUBLIC_URL:-http://localhost:3000}
+      TEMPO_DATASOURCE_UID: ${TEMPO_DATASOURCE_UID:-tempo}
+      LOKI_DATASOURCE_UID: ${LOKI_DATASOURCE_UID:-loki}
+      DB_PATH: /app/data/cases.db
+    volumes:
+      - case-data:/app/data
+      - ./config:/app/config:ro
+    depends_on:
+      redis: { condition: service_healthy }
+    restart: unless-stopped
+    logging: *default-logging
+    networks: [healops-net]
+
+  heal-brain:
+    build:
+      context: .
+      dockerfile: control-plane/heal-brain/Dockerfile
+    container_name: healops-heal-brain
+    ports: ["8103:8103"]
+    environment:
+      PORT: "8103"
+      PROMETHEUS_URL: http://lgtm:9090
+      CASE_BOARD_URL: http://case-board:8102
+      ACTUATOR_URL: http://actuator:8104
+      DECISION_HIGH_CONFIDENCE: ${DECISION_HIGH_CONFIDENCE:-80}
+      DECISION_MEDIUM_CONFIDENCE: ${DECISION_MEDIUM_CONFIDENCE:-55}
+      DECISION_MAX_ITERATIONS: ${DECISION_MAX_ITERATIONS:-3}
+      LLM_PROVIDER: ${LLM_PROVIDER:-none}
+      BARO_TOP_K: ${BARO_TOP_K:-3}
+    volumes:
+      - ./config:/app/config:ro
+    restart: unless-stopped
+    logging: *default-logging
+    networks: [healops-net]
+
+  actuator:
+    build:
+      context: .
+      dockerfile: control-plane/actuator/Dockerfile
+    container_name: healops-actuator
+    ports: ["8104:8104"]
+    environment:
+      PORT: "8104"
+      CASE_BOARD_URL: http://case-board:8102
+      VERIFIER_URL: http://verifier:8105
+      LEARNING_URL: http://learning-loop:8106
+      REMEDIATION_API_KEY: ${REMEDIATION_API_KEY:-}
+    restart: unless-stopped
+    logging: *default-logging
+    networks: [healops-net]
+
+  verifier:
+    build:
+      context: .
+      dockerfile: control-plane/verifier/Dockerfile
+    container_name: healops-verifier
+    ports: ["8105:8105"]
+    environment:
+      PORT: "8105"
+      PROMETHEUS_URL: http://lgtm:9090
+      CASE_BOARD_URL: http://case-board:8102
+      HEAL_BRAIN_URL: http://heal-brain:8103
+      LEARNING_URL: http://learning-loop:8106
+      VERIFY_ERROR_RATE_SLO: ${VERIFY_ERROR_RATE_SLO:-0.08}
+      VERIFY_SETTLE_SECONDS: ${VERIFY_SETTLE_SECONDS:-8}
+      VERIFY_MAX_RETRIES: ${VERIFY_MAX_RETRIES:-2}
+    restart: unless-stopped
+    logging: *default-logging
+    networks: [healops-net]
+
+  learning-loop:
+    build:
+      context: .
+      dockerfile: control-plane/learning-loop/Dockerfile
+    container_name: healops-learning-loop
+    ports: ["8106:8106"]
+    environment:
+      PORT: "8106"
+    restart: unless-stopped
+    logging: *default-logging
+    networks: [healops-net]
+
+  ops-console:
+    build:
+      context: .
+      dockerfile: control-plane/ops-console/Dockerfile
+    container_name: healops-ops-console
+    ports: ["8200:8200"]
+    environment:
+      PORT: "8200"
+      CASE_BOARD_URL: http://case-board:8102
+      PULSE_DETECTOR_URL: http://pulse-detector:8101
+      HEAL_BRAIN_URL: http://heal-brain:8103
+      ACTUATOR_URL: http://actuator:8104
+      VERIFIER_URL: http://verifier:8105
+      LEARNING_URL: http://learning-loop:8106
+      GRAFANA_PUBLIC_URL: ${GRAFANA_PUBLIC_URL:-http://localhost:3000}
+    depends_on:
+      - case-board
+      - heal-brain
+    restart: unless-stopped
+    logging: *default-logging
+    networks: [healops-net]
+
+volumes:
+  redis-data:
+  case-data:
+
+networks:
+  healops-net:
+    driver: bridge

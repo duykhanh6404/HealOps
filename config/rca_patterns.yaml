@@ -1,0 +1,83 @@
+# Clinical RCA pattern catalog — config-driven, not hard-coded scenario ifs.
+# Used by heal-brain rule_baro fallback when LLM is unavailable.
+
+patterns:
+  ehr_timeout:
+    fault_types: ["ehr_timeout", "ehr", "interface"]
+    synonyms: ["ehr interface timeout", "epic", "fhir", "hl7", "upstream unresponsive"]
+    root_cause_template: "EHR/interface timeout on {service} — clinical system dependency slow or down"
+    suggested_action: "CLEAR_CHAOS"
+    runbook: "EHRInterfaceRecovery"
+    severity: critical
+
+  appointment_slot_lock:
+    fault_types: ["slot_lock", "lock_contention"]
+    synonyms: ["slot lock", "appointment lock", "lock contention", "clinic wait"]
+    root_cause_template: "Appointment slot lock contention on {service} — concurrent booking storm"
+    suggested_action: "SCALE_REPLICAS"
+    runbook: "SlotContentionRecovery"
+    severity: high
+
+  lab_analyzer_queue:
+    fault_types: ["lab_analyzer", "analyzer_queue"]
+    synonyms: ["analyzer queue", "lab backlog", "analyzer saturated", "lab order"]
+    root_cause_template: "Lab analyzer queue saturation on {service} — diagnostic backlog"
+    suggested_action: "CLEAR_CHAOS"
+    runbook: "LabAnalyzerRecovery"
+    severity: high
+
+  formulary_sync:
+    fault_types: ["formulary_sync", "pharmacy_sync"]
+    synonyms: ["formulary sync", "warehouse lag", "backorder", "pharmacy"]
+    root_cause_template: "Pharmacy formulary sync lag on {service} — warehouse cache stale"
+    suggested_action: "CLEAR_CHAOS"
+    runbook: "FormularySyncRecovery"
+    severity: medium
+
+  database_connection_pool:
+    fault_types: ["db_pool", "database", "connection_pool"]
+    synonyms: ["pool exhausted", "connection refused", "max connections", "clinical db"]
+    root_cause_template: "Clinical DB pool exhaustion on {service}"
+    suggested_action: "SCALE_REPLICAS"
+    runbook: "DbPoolRecovery"
+    severity: critical
+
+  memory_pressure:
+    fault_types: ["oom", "memory", "mem"]
+    synonyms: ["out of memory", "OOM", "memory limit", "RSS"]
+    root_cause_template: "Memory pressure on {service} — pod approaching limit"
+    suggested_action: "PATCH_MEMORY_LIMIT"
+    runbook: "MemoryPressureRecovery"
+    severity: critical
+
+  network_latency:
+    fault_types: ["delay", "latency", "network_latency"]
+    synonyms: ["high latency", "timeout", "slow response", "p99"]
+    root_cause_template: "Latency spike on {service} — elevated p99 in clinical path"
+    suggested_action: "RESTART_DEPLOYMENT"
+    runbook: "LatencyRecovery"
+    severity: high
+
+  cache_miss:
+    fault_types: ["cache_miss", "cache"]
+    synonyms: ["cache miss storm", "low hit rate", "cold cache"]
+    root_cause_template: "Clinical cache miss storm on {service}"
+    suggested_action: "CLEAR_CHAOS"
+    runbook: "CacheWarmRecovery"
+    severity: medium
+
+  bocpd_change_point:
+    fault_types: ["bocpd", "change_point"]
+    synonyms: ["change-point", "cp_prob", "bocpd"]
+    root_cause_template: "BOCPD change-point on {service} — regime shift in metric distribution"
+    suggested_action: "CLEAR_CHAOS"
+    runbook: "ChangePointRecovery"
+    severity: medium
+
+  default:
+    fault_types: ["unknown", "generic"]
+    synonyms: []
+    root_cause_template: "Pulse on {service} — insufficient evidence for specific clinical root cause"
+    suggested_action: "CLEAR_CHAOS"
+    runbook: "DefaultClinicalRecovery"
+    severity: low
