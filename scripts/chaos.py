@@ -9,6 +9,8 @@ SERVICES = {
     "appointment": ("http://localhost:8081", "appointment-service"),
     "lab": ("http://localhost:8082", "lab-service"),
     "pharmacy": ("http://localhost:8083", "pharmacy-service"),
+    "billing": ("http://localhost:8084", "billing-service"),
+    "imaging": ("http://localhost:8085", "imaging-service"),
 }
 
 FAULT_MODES = [
@@ -16,6 +18,8 @@ FAULT_MODES = [
     "slot_lock",
     "lab_analyzer",
     "formulary_sync",
+    "claim_timeout",
+    "pacs_lag",
     "db_pool",
     "cache_miss",
     "oom",

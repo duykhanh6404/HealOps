@@ -1,6 +1,10 @@
 """
 Triage Service — clinical pathway entry point.
-Topology: triage → appointment + lab; appointment → pharmacy.
+
+Topology (6 services):
+  triage → appointment → pharmacy
+                      → billing
+  triage → lab → imaging
 """
 
 import os
@@ -19,7 +23,7 @@ from shared.otel_setup import setup_otel
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s — %(message)s")
 logger = logging.getLogger("triage-service")
 
-app = FastAPI(title="triage-service", version="2.0.0")
+app = FastAPI(title="triage-service", version="2.1.0")
 tracer, meter = setup_otel("triage-service", app)
 add_common_routes(app, "triage-service")
 
@@ -35,8 +39,8 @@ LAB_URL = os.getenv("LAB_SERVICE_URL", "http://lab-service:8082")
 def open_encounter(payload: dict = None):
     """
     Open a clinical encounter:
-    1. Book / confirm appointment slot
-    2. Order lab panel (parallel path)
+    1. Book appointment (pharmacy precheck + billing claim)
+    2. Order lab panel (may schedule imaging)
     """
     if payload is None:
         payload = {}
@@ -44,7 +48,7 @@ def open_encounter(payload: dict = None):
     inject_chaos("triage-service")
 
     patient_id = payload.get("patient_id", f"P{int(time.time()) % 1000000}")
-    acuity = payload.get("acuity", "routine")  # emergency | urgent | routine
+    acuity = payload.get("acuity", "routine")
     panel = payload.get("lab_panel", "CBC")
 
     with tracer.start_as_current_span(
@@ -59,7 +63,7 @@ def open_encounter(payload: dict = None):
                 r = requests.post(
                     f"{APPOINTMENT_URL}/book",
                     json={"patient_id": patient_id, "acuity": acuity},
-                    timeout=5.0,
+                    timeout=8.0,
                 )
                 r.raise_for_status()
                 appt_result = r.json()
@@ -72,8 +76,8 @@ def open_encounter(payload: dict = None):
             with tracer.start_as_current_span("call-lab"):
                 r = requests.post(
                     f"{LAB_URL}/order",
-                    json={"patient_id": patient_id, "panel": panel},
-                    timeout=5.0,
+                    json={"patient_id": patient_id, "panel": panel, "with_imaging": True},
+                    timeout=8.0,
                 )
                 r.raise_for_status()
                 lab_result = r.json()

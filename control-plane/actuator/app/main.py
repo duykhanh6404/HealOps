@@ -23,7 +23,7 @@ app = FastAPI(title="HealOps Actuator", version="2.0.0")
 
 CASE_BOARD_URL = os.getenv("CASE_BOARD_URL", "http://case-board:8102")
 VERIFIER_URL = os.getenv("VERIFIER_URL", "http://verifier:8105")
-LEARNING_URL = os.getenv("LEARNING_URL", "http://learning-loop:8106")
+ERROR_VAULT_URL = os.getenv("ERROR_VAULT_URL", "http://error-vault:8106")
 REMEDIATION_API_KEY = os.getenv("REMEDIATION_API_KEY", "")
 
 # Service chaos endpoints by name
@@ -32,6 +32,8 @@ SERVICE_PORTS = {
     "appointment-service": 8081,
     "lab-service": 8082,
     "pharmacy-service": 8083,
+    "billing-service": 8084,
+    "imaging-service": 8085,
 }
 
 HIGH_RISK = {"RESTART_DEPLOYMENT", "SCALE_REPLICAS", "PATCH_MEMORY_LIMIT", "ROLLOUT_UNDO"}

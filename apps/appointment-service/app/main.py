@@ -1,5 +1,5 @@
 """
-Appointment Service — slot booking; depends on pharmacy for post-visit meds.
+Appointment Service — slot booking; pharmacy precheck + billing claim.
 """
 
 import os
@@ -18,7 +18,7 @@ from shared.otel_setup import setup_otel
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s — %(message)s")
 logger = logging.getLogger("appointment-service")
 
-app = FastAPI(title="appointment-service", version="2.0.0")
+app = FastAPI(title="appointment-service", version="2.1.0")
 tracer, meter = setup_otel("appointment-service", app)
 add_common_routes(app, "appointment-service")
 
@@ -26,6 +26,7 @@ book_counter = meter.create_counter("appointments_total", description="Appointme
 book_histogram = meter.create_histogram("appointment_duration_seconds")
 
 PHARMACY_URL = os.getenv("PHARMACY_SERVICE_URL", "http://pharmacy-service:8083")
+BILLING_URL = os.getenv("BILLING_SERVICE_URL", "http://billing-service:8084")
 
 
 @app.post("/book")
@@ -39,7 +40,6 @@ def book_slot(payload: dict = None):
     acuity = payload.get("acuity", "routine")
 
     with tracer.start_as_current_span("book-slot", attributes={"patient_id": patient_id}):
-        # Optional meds pre-check via pharmacy formulary
         try:
             with tracer.start_as_current_span("call-pharmacy"):
                 r = requests.post(
@@ -54,6 +54,20 @@ def book_slot(payload: dict = None):
             pharmacy = {"status": "skipped", "error": str(e)}
 
         slot_id = f"SLOT-{int(time.time() * 1000) % 100000}"
+
+        try:
+            with tracer.start_as_current_span("call-billing"):
+                r = requests.post(
+                    f"{BILLING_URL}/claim",
+                    json={"patient_id": patient_id, "slot_id": slot_id, "acuity": acuity},
+                    timeout=5.0,
+                )
+                r.raise_for_status()
+                billing = r.json()
+        except Exception as e:
+            logger.warning(f"Billing claim failed (non-fatal): {e}")
+            billing = {"status": "skipped", "error": str(e)}
+
         book_counter.add(1, {"acuity": acuity})
         book_histogram.record(time.time() - start)
         logger.info(f"Booked {slot_id} for {patient_id} acuity={acuity}")
@@ -63,6 +77,7 @@ def book_slot(payload: dict = None):
             "patient_id": patient_id,
             "acuity": acuity,
             "pharmacy_precheck": pharmacy,
+            "billing": billing,
         }
 
 

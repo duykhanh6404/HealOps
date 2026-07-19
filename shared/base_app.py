@@ -74,6 +74,8 @@ FAULT_LOG_MESSAGES = {
     "oom": "CRITICAL pod memory pressure — rss={rss}MB limit={limit}MB",
     "dns": "ERROR service DNS failure — host={host} attempts={attempts}",
     "hl7_parse": "ERROR HL7/FHIR message parse failure — message_type={mtype} code={code}",
+    "claim_timeout": "ERROR billing claim gateway timeout — claim_id={cid} payer={payer} elapsed={elapsed}ms",
+    "pacs_lag": "ERROR PACS/DICOM retrieve lag — study={study} modality={modality} lag_s={lag}",
 }
 
 
@@ -98,6 +100,10 @@ def inject_chaos(service_name: str):
             rss=random.randint(450, 512), limit=512,
             host=f"{service_name}.svc.cluster.local", attempts=3,
             mtype="ORU^R01", code=random.randint(400, 499),
+            cid=f"CLM-{random.randint(10000, 99999)}",
+            payer=random.choice(["insurance-A", "insurance-B", "self-pay"]),
+            study=f"IMG-{random.randint(10000, 99999)}",
+            modality=random.choice(["XRAY", "CT", "MRI"]),
         )
         logger.error(msg)
         raise HTTPException(status_code=500, detail=msg)

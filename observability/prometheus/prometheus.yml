@@ -1,4 +1,3 @@
-# Optional scrape file if not using LGTM all-in-one defaults.
 global:
   scrape_interval: 15s
 
@@ -11,4 +10,4 @@ scrape_configs:
           - heal-brain:8103
           - actuator:8104
           - verifier:8105
-          - learning-loop:8106
+          - error-vault:8106

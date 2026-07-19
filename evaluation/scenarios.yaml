@@ -1,0 +1,188 @@
+# Offline labeled scenarios for HealOps quality report (precision / recall / F1 / RCA).
+# Used by evaluation/evaluate.py — no online learning, no API spend.
+
+meta:
+  domain: clinical_care
+  version: "2.1"
+  note: "Ground-truth for offline scoring only"
+
+scenarios:
+  - id: S01
+    service: lab-service
+    fault: lab_analyzer
+    inject: true
+    expected_detectors: [threshold, ewma_zscore, bocpd]
+    expected_root: lab-service
+    label: tp
+  - id: S02
+    service: lab-service
+    fault: lab_analyzer
+    inject: true
+    expected_root: lab-service
+    label: tp
+  - id: S03
+    service: appointment-service
+    fault: slot_lock
+    inject: true
+    expected_root: appointment-service
+    label: tp
+  - id: S04
+    service: pharmacy-service
+    fault: formulary_sync
+    inject: true
+    expected_root: pharmacy-service
+    label: tp
+  - id: S05
+    service: billing-service
+    fault: claim_timeout
+    inject: true
+    expected_root: billing-service
+    label: tp
+  - id: S06
+    service: imaging-service
+    fault: pacs_lag
+    inject: true
+    expected_root: imaging-service
+    label: tp
+  - id: S07
+    service: triage-service
+    fault: ehr_timeout
+    inject: true
+    expected_root: triage-service
+    label: tp
+  - id: S08
+    service: lab-service
+    fault: lab_analyzer
+    inject: true
+    expected_root: lab-service
+    predicted_root_wrong: network_latency
+    label: wrong_rca
+  - id: S09
+    service: appointment-service
+    fault: slot_lock
+    inject: true
+    expected_root: appointment-service
+    predicted_root_wrong: pharmacy-service
+    label: wrong_rca
+  - id: S10
+    service: pharmacy-service
+    fault: none
+    inject: false
+    noise: deploy_canary
+    label: fp
+  - id: S11
+    service: billing-service
+    fault: none
+    inject: false
+    noise: eod_batch
+    label: fp
+  - id: S12
+    service: imaging-service
+    fault: pacs_lag
+    inject: true
+    missed: true
+    label: fn
+  - id: S13
+    service: lab-service
+    fault: lab_analyzer
+    inject: true
+    missed: true
+    label: fn
+  - id: S14
+    service: triage-service
+    fault: none
+    inject: false
+    label: tn
+  - id: S15
+    service: appointment-service
+    fault: none
+    inject: false
+    label: tn
+  - id: S16
+    service: pharmacy-service
+    fault: none
+    inject: false
+    label: tn
+  - id: S17
+    service: lab-service
+    fault: db_pool
+    inject: true
+    expected_root: lab-service
+    label: tp
+  - id: S18
+    service: billing-service
+    fault: claim_timeout
+    inject: true
+    expected_root: billing-service
+    label: tp
+  - id: S19
+    service: imaging-service
+    fault: pacs_lag
+    inject: true
+    expected_root: imaging-service
+    label: tp
+  - id: S20
+    service: appointment-service
+    fault: none
+    inject: false
+    noise: brief_spike
+    label: fp
+  - id: S21
+    service: triage-service
+    fault: ehr_timeout
+    inject: true
+    expected_root: triage-service
+    label: tp
+  - id: S22
+    service: lab-service
+    fault: lab_analyzer
+    inject: true
+    expected_root: lab-service
+    label: tp
+  - id: S23
+    service: pharmacy-service
+    fault: formulary_sync
+    inject: true
+    expected_root: pharmacy-service
+    predicted_root_wrong: cache_miss
+    label: wrong_rca
+  - id: S24
+    service: billing-service
+    fault: none
+    inject: false
+    label: tn
+  - id: S25
+    service: imaging-service
+    fault: none
+    inject: false
+    label: tn
+  - id: S26
+    service: appointment-service
+    fault: slot_lock
+    inject: true
+    expected_root: appointment-service
+    label: tp
+  - id: S27
+    service: triage-service
+    fault: none
+    inject: false
+    noise: metric_scrape_blip
+    label: fp
+  - id: S28
+    service: lab-service
+    fault: lab_analyzer
+    inject: true
+    missed: true
+    label: fn
+  - id: S29
+    service: pharmacy-service
+    fault: formulary_sync
+    inject: true
+    expected_root: pharmacy-service
+    label: tp
+  - id: S30
+    service: imaging-service
+    fault: pacs_lag
+    inject: true
+    expected_root: imaging-service
+    label: tp

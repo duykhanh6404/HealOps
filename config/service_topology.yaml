@@ -1,5 +1,4 @@
-# Clinical care pathway topology for HealOps.
-# Used by Heal-Brain BARO-style neighbor ranking + Case Board topology panel.
+# Clinical care pathway — 6 services (deeper multi-hop than a 4-node demo).
 
 services:
   triage-service:
@@ -7,31 +6,47 @@ services:
     dependencies:
       - appointment-service
       - lab-service
-    description: "Front-door encounter open — books visit + lab panel"
+    description: "Front-door encounter open"
     tier: edge
 
   appointment-service:
     port: 8081
     dependencies:
       - pharmacy-service
-    description: "Slot booking with formulary precheck"
+      - billing-service
+    description: "Slot booking + pharmacy precheck + claim estimate"
     tier: clinical
 
   lab-service:
     port: 8082
-    dependencies: []
-    description: "Diagnostic panel ordering — leaf analyzer path"
+    dependencies:
+      - imaging-service
+    description: "Diagnostic panel; may schedule imaging"
     tier: clinical
 
   pharmacy-service:
     port: 8083
     dependencies: []
-    description: "Formulary / dispense readiness — leaf service"
+    description: "Formulary / dispense readiness"
     tier: support
+
+  billing-service:
+    port: 8084
+    dependencies: []
+    description: "Claim / charge estimate"
+    tier: support
+
+  imaging-service:
+    port: 8085
+    dependencies: []
+    description: "Radiology / PACS schedule"
+    tier: clinical
 
 # Graph:
 #
 #   triage-service (:8080)
 #     ├─► appointment-service (:8081)
-#     │     └─► pharmacy-service (:8083)
+#     │     ├─► pharmacy-service (:8083)
+#     │     └─► billing-service  (:8084)
 #     └─► lab-service (:8082)
+#           └─► imaging-service (:8085)

@@ -74,6 +74,22 @@ patterns:
     runbook: "ChangePointRecovery"
     severity: medium
 
+  claim_timeout:
+    fault_types: ["claim_timeout", "billing_timeout"]
+    synonyms: ["claim gateway", "billing timeout", "payer", "claim_id"]
+    root_cause_template: "Billing claim gateway timeout on {service}"
+    suggested_action: "CLEAR_CHAOS"
+    runbook: "ClaimGatewayRecovery"
+    severity: high
+
+  pacs_lag:
+    fault_types: ["pacs_lag", "imaging_lag", "dicom"]
+    synonyms: ["pacs", "dicom", "imaging lag", "radiology", "study retrieve"]
+    root_cause_template: "PACS/DICOM lag on {service} — imaging path degraded"
+    suggested_action: "CLEAR_CHAOS"
+    runbook: "PacsLagRecovery"
+    severity: high
+
   default:
     fault_types: ["unknown", "generic"]
     synonyms: []

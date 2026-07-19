@@ -38,6 +38,8 @@ SERVICES = [
     "appointment-service",
     "lab-service",
     "pharmacy-service",
+    "billing-service",
+    "imaging-service",
 ]
 
 CONF_W = {

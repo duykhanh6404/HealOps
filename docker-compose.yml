@@ -1,8 +1,8 @@
 # =============================================================================
 # HealOps — Clinical AIOps closed loop (Detect → Decide → Verify)
 #
-# Domain: clinical care pathway
-# Control plane: pulse → case-board → heal-brain → actuator → verifier → learn
+# Domain: 6-service clinical pathway
+# Control: pulse → case-board → heal-brain → actuator → verifier → error-vault
 #
 #   cp .env.example .env
 #   docker compose up -d --build
@@ -63,7 +63,7 @@ services:
     logging: *default-logging
     networks: [healops-net]
 
-  # ---- Clinical demo pathway ----
+  # ---- Clinical demo pathway (6 services) ----
   pharmacy-service:
     build:
       context: .
@@ -86,6 +86,50 @@ services:
     logging: *default-logging
     networks: [healops-net]
 
+  billing-service:
+    build:
+      context: .
+      dockerfile: apps/billing-service/Dockerfile
+    container_name: healops-billing
+    ports: ["8084:8084"]
+    environment:
+      <<: *otel-env
+      OTEL_SERVICE_NAME: billing-service
+      PORT: "8084"
+    depends_on:
+      lgtm: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8084/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+    logging: *default-logging
+    networks: [healops-net]
+
+  imaging-service:
+    build:
+      context: .
+      dockerfile: apps/imaging-service/Dockerfile
+    container_name: healops-imaging
+    ports: ["8085:8085"]
+    environment:
+      <<: *otel-env
+      OTEL_SERVICE_NAME: imaging-service
+      PORT: "8085"
+    depends_on:
+      lgtm: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8085/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+    logging: *default-logging
+    networks: [healops-net]
+
   lab-service:
     build:
       context: .
@@ -96,7 +140,9 @@ services:
       <<: *otel-env
       OTEL_SERVICE_NAME: lab-service
       PORT: "8082"
+      IMAGING_SERVICE_URL: http://imaging-service:8085
     depends_on:
+      imaging-service: { condition: service_healthy }
       lgtm: { condition: service_healthy }
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8082/health')"]
@@ -119,8 +165,10 @@ services:
       OTEL_SERVICE_NAME: appointment-service
       PORT: "8081"
       PHARMACY_SERVICE_URL: http://pharmacy-service:8083
+      BILLING_SERVICE_URL: http://billing-service:8084
     depends_on:
       pharmacy-service: { condition: service_healthy }
+      billing-service: { condition: service_healthy }
       lgtm: { condition: service_healthy }
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8081/health')"]
@@ -241,7 +289,7 @@ services:
       PORT: "8104"
       CASE_BOARD_URL: http://case-board:8102
       VERIFIER_URL: http://verifier:8105
-      LEARNING_URL: http://learning-loop:8106
+      ERROR_VAULT_URL: http://error-vault:8106
       REMEDIATION_API_KEY: ${REMEDIATION_API_KEY:-}
     restart: unless-stopped
     logging: *default-logging
@@ -258,7 +306,7 @@ services:
       PROMETHEUS_URL: http://lgtm:9090
       CASE_BOARD_URL: http://case-board:8102
       HEAL_BRAIN_URL: http://heal-brain:8103
-      LEARNING_URL: http://learning-loop:8106
+      ERROR_VAULT_URL: http://error-vault:8106
       VERIFY_ERROR_RATE_SLO: ${VERIFY_ERROR_RATE_SLO:-0.08}
       VERIFY_SETTLE_SECONDS: ${VERIFY_SETTLE_SECONDS:-8}
       VERIFY_MAX_RETRIES: ${VERIFY_MAX_RETRIES:-2}
@@ -266,14 +314,18 @@ services:
     logging: *default-logging
     networks: [healops-net]
 
-  learning-loop:
+  error-vault:
     build:
       context: .
-      dockerfile: control-plane/learning-loop/Dockerfile
-    container_name: healops-learning-loop
+      dockerfile: control-plane/error-vault/Dockerfile
+    container_name: healops-error-vault
     ports: ["8106:8106"]
     environment:
       PORT: "8106"
+      DB_PATH: /app/data/error_vault.db
+      SEED_ON_START: "true"
+    volumes:
+      - vault-data:/app/data
     restart: unless-stopped
     logging: *default-logging
     networks: [healops-net]
@@ -291,11 +343,12 @@ services:
       HEAL_BRAIN_URL: http://heal-brain:8103
       ACTUATOR_URL: http://actuator:8104
       VERIFIER_URL: http://verifier:8105
-      LEARNING_URL: http://learning-loop:8106
+      ERROR_VAULT_URL: http://error-vault:8106
       GRAFANA_PUBLIC_URL: ${GRAFANA_PUBLIC_URL:-http://localhost:3000}
     depends_on:
       - case-board
       - heal-brain
+      - error-vault
     restart: unless-stopped
     logging: *default-logging
     networks: [healops-net]
@@ -303,6 +356,7 @@ services:
 volumes:
   redis-data:
   case-data:
+  vault-data:
 
 networks:
   healops-net:

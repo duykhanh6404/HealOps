@@ -26,7 +26,7 @@ app = FastAPI(title="HealOps Verifier", version="2.0.0")
 PROMETHEUS_URL = os.getenv("PROMETHEUS_URL", "http://lgtm:9090")
 CASE_BOARD_URL = os.getenv("CASE_BOARD_URL", "http://case-board:8102")
 HEAL_BRAIN_URL = os.getenv("HEAL_BRAIN_URL", "http://heal-brain:8103")
-LEARNING_URL = os.getenv("LEARNING_URL", "http://learning-loop:8106")
+ERROR_VAULT_URL = os.getenv("ERROR_VAULT_URL", "http://error-vault:8106")
 ERROR_SLO = float(os.getenv("VERIFY_ERROR_RATE_SLO", "0.08"))
 LATENCY_SLO = float(os.getenv("VERIFY_LATENCY_P99_SLO", "2.0"))
 SETTLE_SECONDS = int(os.getenv("VERIFY_SETTLE_SECONDS", "8"))
@@ -84,6 +84,8 @@ def probe_health(service: str) -> bool:
         "appointment-service": 8081,
         "lab-service": 8082,
         "pharmacy-service": 8083,
+        "billing-service": 8084,
+        "imaging-service": 8085,
     }
     port = ports.get(service, 8080)
     try:
@@ -194,20 +196,23 @@ def verify(req: VerifyRequest):
     except Exception as e:
         logger.warning(f"Case patch failed: {e}")
 
-    # Feed learning loop
-    try:
-        requests.post(
-            f"{LEARNING_URL}/v1/record",
-            json={
-                "case_id": req.case_id,
-                "service": req.service,
-                "outcome": next_action,
-                "verification": result,
-            },
-            timeout=5,
-        )
-    except Exception:
-        pass
+    # Archive failed / incomplete heals for offline model upgrade (no online learn)
+    if next_action in ("ESCALATE", "ROLLBACK", "RETRY"):
+        try:
+            requests.post(
+                f"{ERROR_VAULT_URL}/v1/misdiagnoses",
+                json={
+                    "case_id": req.case_id,
+                    "service": req.service,
+                    "category": "failed_heal" if next_action != "RETRY" else "other",
+                    "summary": f"Verifier {next_action}: {reason}",
+                    "verification": result,
+                    "reviewer": "verifier",
+                },
+                timeout=5,
+            )
+        except Exception:
+            pass
 
     return result
 

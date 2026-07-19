@@ -29,9 +29,14 @@ jobs:
           docker compose up -d
           sleep 45
 
+      - name: Offline eval (precision/recall)
+        run: |
+          pip install pyyaml
+          python evaluation/evaluate.py
+
       - name: Health check
         run: |
-          for port in 8080 8101 8102 8103 8104 8105 8106 8200; do
+          for port in 8080 8084 8085 8101 8102 8103 8104 8105 8106 8200; do
             echo "Checking port $port..."
             curl -sf http://localhost:$port/health || echo "Port $port not ready yet"
           done
